@@ -8,7 +8,7 @@ from sqlalchemy.engine import URL
 
 
 def get_engine():
-    load_dotenv()  # loads .env datas
+    load_dotenv()  # load variables from .env
 
     url = URL.create(
         "mssql+pyodbc",
