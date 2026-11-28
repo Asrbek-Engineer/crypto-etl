@@ -31,7 +31,7 @@ def save_klines(df, symbol):
     return file_path
 
 def main():
-    symbols = ['SOLUSDT', 'BTCUSDT', 'ETHUSDT']
+    symbols = ['SOLUSDT', 'AAVEUSDT', 'ENAUSDT', 'TAOUSDT', 'RENDERUSDT']
 
     for symbol in symbols:
         try:
