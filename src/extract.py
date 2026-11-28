@@ -1,0 +1,45 @@
+import requests
+import pandas as pd
+from pathlib import Path
+from datetime import date
+
+def get_klines(symbol, interval='1d', limit=30):
+    url = 'https://data-api.binance.vision/api/v3/klines'
+    params = {'symbol': symbol, 'interval': interval, 'limit': limit}
+    r = requests.get(url, params=params, timeout=10)
+    r.raise_for_status()
+
+    data = r.json()
+    df = pd.DataFrame(data)
+    df = df.iloc[:, :6]
+    columns = ['open_time', 'open', 'high', 'low', 'close', 'volume']
+    df.columns = columns
+    df['symbol'] = symbol
+    df['open_time'] = pd.to_datetime(df['open_time'], unit='ms')
+    df[columns[1:]] = df[columns[1:]].astype(float)
+
+    return df
+
+def save_klines(df, symbol):
+    base_dir = Path(__file__).resolve().parents[1]
+    raw_dir = base_dir / "data" / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    file_path = raw_dir / f"{symbol}_{date.today()}.csv".replace('-', '_')
+    df.to_csv(file_path, index=False)
+
+    return file_path
+
+def main():
+    symbols = ['SOLUSDT', 'BTCUSDT', 'ETHUSDT']
+
+    for symbol in symbols:
+        try:
+            df = get_klines(symbol)
+            path = save_klines(df, symbol)
+            print(f"{symbol}: {len(df)} rows -> {path.name}")
+        except requests.exceptions.RequestException as err:
+            print(f"{symbol}: failed - {err}")
+
+if __name__ == "__main__":
+    main()
