@@ -5,6 +5,10 @@ import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
+from logger import get_logger
+from sqlalchemy.exc import SQLAlchemyError
+
+logger = get_logger("load")
 
 def get_engine():
     load_dotenv()  # load variables from .env
@@ -31,24 +35,49 @@ def merge_to_core(engine):
     with engine.begin() as conn:
         conn.execute(text(sql))
 
+def run_load():
+    try:
+        engine = get_engine()
+        with engine.connect() as conn:
+            db = conn.execute(text("SELECT DB_NAME()")).scalar()
+            if db is None:
+                raise SQLAlchemyError(
+                    "Connected to SQL Server, but no active database was found.")
+            logger.info(f"Connected to database: {db}")
+
+        raw_dir = Path(__file__).resolve().parents[1] / "data" / "raw"
+        csv_files = sorted(raw_dir.glob("*.csv"))
+        frames = []
+
+        for file in csv_files:
+            frames.append(pd.read_csv(file, parse_dates=['open_time']))
+
+        if not frames:
+            raise ValueError("No DataFrames provided to concatenate.")
+
+        df = pd.concat(frames, ignore_index=True)
+        if df.empty:
+            raise ValueError("Concatenated DataFrame is empty.")
+
+        before = len(df)
+        df = df.drop_duplicates(subset=["symbol", "open_time"], keep="last")
+        logger.info(
+            f"Rows: {before} -> {len(df)} after dedup ({before - len(df)} duplicates removed)")
+
+        load_to_staging(df, engine)
+        merge_to_core(engine)
+        with engine.connect() as conn:
+            total = conn.execute(
+                text("SELECT COUNT(*) FROM dbo.klines")).scalar()
+        logger.info(f"Merge done: klines total {total} rows")
+
+    except SQLAlchemyError as e:
+        logger.exception(f"SQLAlchemy Error: {e}")
+        raise
+    except ValueError as e:
+        logger.exception(f"Value Error: {e}")
+        raise
+
+
 if __name__ == "__main__":
-    engine = get_engine()
-    with engine.connect() as conn:
-        print(conn.execute(text("SELECT DB_NAME()")).scalar())
-
-    raw_dir = Path(__file__).resolve().parents[1] / "data" / "raw"
-    csv_files = raw_dir.glob("*.csv")
-    frames = []
-
-    for file in csv_files:
-        frames.append(pd.read_csv(file, parse_dates=['open_time']))
-
-    df = pd.concat(frames, ignore_index=True)
-    df = df.drop_duplicates(subset=["symbol", "open_time"], keep="last")
-    print(df.shape, df.dtypes, sep="\n")
-
-    load_to_staging(df, engine)
-    merge_to_core(engine)
-    print(pd.read_sql(
-        "SELECT symbol, COUNT(*) AS n FROM dbo.klines GROUP BY symbol", engine
-    ))
+    run_load()
