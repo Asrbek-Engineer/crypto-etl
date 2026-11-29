@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
-
 def get_engine():
     load_dotenv()  # load variables from .env
 
@@ -25,6 +24,13 @@ def get_engine():
 def load_to_staging(df, engine, table="stg_klines"):
     df.to_sql(table, engine, if_exists="replace", index=False)
 
+def merge_to_core(engine):
+    base_dir = Path(__file__).resolve().parents[1]
+    sql_path = base_dir / "sql" / "merge_klines.sql"
+    sql = sql_path.read_text(encoding="utf-8")
+    with engine.begin() as conn:
+        conn.execute(text(sql))
+
 if __name__ == "__main__":
     engine = get_engine()
     with engine.connect() as conn:
@@ -38,9 +44,11 @@ if __name__ == "__main__":
         frames.append(pd.read_csv(file, parse_dates=['open_time']))
 
     df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(subset=["symbol", "open_time"], keep="last")
     print(df.shape, df.dtypes, sep="\n")
 
     load_to_staging(df, engine)
+    merge_to_core(engine)
     print(pd.read_sql(
-        "SELECT symbol, COUNT(*) AS n FROM stg_klines GROUP BY symbol", engine
+        "SELECT symbol, COUNT(*) AS n FROM dbo.klines GROUP BY symbol", engine
     ))
