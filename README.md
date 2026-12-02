@@ -17,12 +17,13 @@ Binance API ──► data/raw/*.csv ──► dbo.stg_klines ──► dbo.klin
 | Extract | `src/extract.py` | Calls the Binance `klines` endpoint for each symbol, keeps the 6 OHLCV fields, casts types, saves one CSV per symbol per day |
 | Load: staging | `src/load.py` | Reads all raw CSVs, removes duplicates, replaces the staging table |
 | Load: core | `sql/merge_klines.sql` | `MERGE`s staging into the core table: updates existing candles, inserts new ones |
+| Orchestrate | `src/pipeline.py` | Runs extract → load in order, logs each step's duration, stops the run if any step fails |
 
 ---
 
 ## Key Features
 
-- **Idempotent loads.** The core table has a primary key on `(symbol, open_time)`, and data is written with `MERGE` instead of `INSERT`. Running the load twice gives the same result. Tested: 150 rows stay 150 rows after a second run.
+- **Idempotent loads.** The core table has a primary key on `(symbol, open_time)`, and data is written with `MERGE` instead of `INSERT`. Running the load twice gives the same result. Tested: re-running the full pipeline keeps 165 rows at 165.
 - **Deduplication of overlapping files.** Each daily extract returns the last 30 candles, so consecutive raw files overlap. Before staging, rows are deduplicated on `(symbol, open_time)`, keeping the latest file's version (`sorted` file order + `keep="last"`). Without this step, `MERGE` fails with *"attempted to UPDATE the same row more than once"*.
 - **Per-symbol error isolation.** If one symbol fails during extract (timeout, HTTP error), it is logged and the remaining symbols still run.
 - **Fail fast on load.** Database and data errors are logged with a full traceback and then re-raised, so a failed load never looks successful.
@@ -48,7 +49,8 @@ crypto-etl/
 ├── src/
 │   ├── extract.py        # API → raw CSV
 │   ├── load.py           # raw CSV → staging → MERGE into core
-│   └── logger.py         # shared logger (file + console)
+│   ├── logger.py         # shared logger (file + console)
+│   └── pipeline.py       # entry point: extract → load, step timing
 ├── sql/
 │   ├── create_klines.sql # core table with primary key and audit column
 │   └── merge_klines.sql  # upsert from staging into core
@@ -95,8 +97,7 @@ Symbols: `SOLUSDT`, `AAVEUSDT`, `ENAUSDT`, `TAOUSDT`, `RENDERUSDT`. Interval: `1
    Then run `sql/create_klines.sql`.
 5. **Run the pipeline:**
    ```
-   python src/extract.py
-   python src/load.py
+   python src/pipeline.py
    ```
 6. **Check the result:**
    ```sql
@@ -121,7 +122,7 @@ Problems I hit while building this, and how I solved them:
 
 ## Roadmap
 
-- [ ] `pipeline.py`: single entry point running extract → load with timing
+- [x] `pipeline.py`: single entry point running extract → load with timing
 - [ ] Data quality checks before loading (nulls, `high ≥ low`, prices > 0)
 - [ ] Incremental extract (fetch only candles newer than the latest loaded)
 - [ ] Containerize with Docker
