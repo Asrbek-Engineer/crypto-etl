@@ -34,7 +34,7 @@ def save_klines(df, symbol):
 
     return file_path
 
-def main():
+def run_extract():
     logger.info("Extract started")
     symbols = ['SOLUSDT', 'AAVEUSDT', 'ENAUSDT', 'TAOUSDT', 'RENDERUSDT']
     ok = 0
@@ -48,7 +48,10 @@ def main():
             logger.exception(f"{symbol}: failed")
 
     logger.info(f"Extract finished: {ok}/{len(symbols)} symbols")
+    if not ok:
+        raise RuntimeError(f"Extract failed for all {len(symbols)} symbols")
+    return ok
 
 
 if __name__ == "__main__":
-    main()
+    run_extract()
